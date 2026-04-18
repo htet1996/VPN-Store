@@ -31,11 +31,11 @@ class Order(Base):
     final_price = Column(Float, nullable=False)
     payment_method = Column(String, nullable=False)
     screenshot_file_id = Column(String, nullable=True)
-    status = Column(String, default="pending")  # pending, approved, rejected, cancelled
+    status = Column(String, default="pending")
     created_at = Column(DateTime, default=datetime.now)
     approved_at = Column(DateTime, nullable=True)
     expiry_date = Column(DateTime, nullable=True)
-    rating = Column(Integer, nullable=True)  # 1-5 stars for feedback
+    rating = Column(Integer, nullable=True)
     feedback = Column(String, nullable=True)
 
 class Key(Base):
@@ -46,7 +46,7 @@ class Key(Base):
     user_id = Column(Integer, nullable=False)
     vpn_type = Column(String, nullable=False)
     key_value = Column(Text, nullable=False)
-    expiry_date = Column(DateTime, nullable=True)  # Allow NULL for data-based plans
+    expiry_date = Column(DateTime, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.now)
 

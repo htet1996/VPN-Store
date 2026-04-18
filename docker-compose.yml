@@ -1,0 +1,16 @@
+version: '3.8'
+
+services:
+  vpnbot:
+    build: .
+    container_name: vpn-store-bot
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./vpn_store.db:/app/vpn_store.db
+      - ./.env:/app/.env
+      - ./google_credentials.json:/app/google_credentials.json
+    environment:
+      - TZ=Asia/Yangon
+    command: sh -c "python3 main.py & python3 web_dashboard.py"

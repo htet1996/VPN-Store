@@ -23,7 +23,6 @@ async def auto_cancel_pending_orders(context: ContextTypes.DEFAULT_TYPE):
         for order in pending_orders:
             order.status = "cancelled"
             
-            # Notify user
             try:
                 await context.bot.send_message(
                     chat_id=order.user_id,
@@ -46,7 +45,6 @@ async def check_expiry_notifications(context: ContextTypes.DEFAULT_TYPE):
     try:
         tomorrow = datetime.now() + timedelta(hours=EXPIRE_NOTIFY_HOURS)
         
-        # Find keys that expire soon
         expiring_keys = session.query(Key).filter(
             Key.is_active == True,
             Key.expiry_date.isnot(None),
@@ -57,7 +55,6 @@ async def check_expiry_notifications(context: ContextTypes.DEFAULT_TYPE):
         for key in expiring_keys:
             days_left = (key.expiry_date - datetime.now()).days
             
-            # Get user
             user = session.query(User).filter(User.user_id == key.user_id).first()
             lang = user.language if user else "en"
             
@@ -94,12 +91,11 @@ async def check_feedback_requests(context: ContextTypes.DEFAULT_TYPE):
     try:
         cutoff_date = datetime.now() - timedelta(days=FEEDBACK_DAYS)
         
-        # Find approved orders from 5 days ago that haven't received feedback
         orders_for_feedback = session.query(Order).filter(
             Order.status == "approved",
             Order.approved_at <= cutoff_date,
             Order.approved_at > datetime.now() - timedelta(days=FEEDBACK_DAYS + 1),
-            Order.rating.is_(None)  # Only if no rating yet
+            Order.rating.is_(None)
         ).all()
         
         for order in orders_for_feedback:
@@ -146,17 +142,14 @@ async def handle_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     text = update.message.text.strip()
     
-    # Check if it's a rating (1-5)
     if text in ["1", "2", "3", "4", "5"]:
         rating = int(text)
         
-        # Save to database
         from database.db_manager import get_session
         from database.models import User, Order
         
         session = get_session()
         
-        # Find most recent approved order without rating
         recent_order = session.query(Order).filter(
             Order.user_id == user.id,
             Order.status == "approved",
@@ -167,7 +160,6 @@ async def handle_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             recent_order.rating = rating
             session.commit()
             
-            # Send to admin
             from config import ADMIN_IDS
             rating_text = {
                 1: "⭐ - Very Bad",
@@ -190,18 +182,22 @@ async def handle_feedback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 except:
                     pass
             
-            await update.message.reply_text("✅ Thank you for your feedback!")
+            db_user = session.query(User).filter(User.user_id == user.id).first()
+            lang = db_user.language if db_user else "en"
+            
+            if lang == "my":
+                await update.message.reply_text("✅ ကျေးဇူးတင်ပါသည်။ သင်၏ အကဲဖြတ်ချက်အတွက် ကျေးဇူးတင်ပါသည်။")
+            else:
+                await update.message.reply_text("✅ Thank you for your feedback!")
         else:
             await update.message.reply_text("✅ Thank you for your rating!")
         
         session.close()
     else:
-        # Not a rating, ignore (pass to other handlers)
         pass
 
 def start_scheduler(application):
     """Start all scheduled jobs"""
-    # Auto cancel pending orders every 5 minutes
     scheduler.add_job(
         auto_cancel_pending_orders,
         trigger=IntervalTrigger(minutes=5),
@@ -209,7 +205,6 @@ def start_scheduler(application):
         id="auto_cancel"
     )
     
-    # Check expiry notifications every hour
     scheduler.add_job(
         check_expiry_notifications,
         trigger=IntervalTrigger(hours=1),
@@ -217,7 +212,6 @@ def start_scheduler(application):
         id="expiry_check"
     )
     
-    # Check feedback requests daily
     scheduler.add_job(
         check_feedback_requests,
         trigger=IntervalTrigger(days=1),

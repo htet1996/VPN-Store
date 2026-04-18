@@ -103,6 +103,15 @@ def create_order(order_no, user_id, vpn_type, plan_name, price, discount_applied
         )
         session.add(order)
         session.commit()
+        
+        # Add to Google Sheet
+        try:
+            from utils.google_sheet import add_order_to_sheet
+            user = get_user(user_id)
+            add_order_to_sheet(order, user)
+        except Exception as e:
+            print(f"Google Sheet error (non-critical): {e}")
+        
         return order.id
     except Exception as e:
         session.rollback()

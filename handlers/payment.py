@@ -2,6 +2,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from database.db_manager import create_order, get_user, get_referral_discount
 from utils.order_id_generator import generate_order_no
+from utils.translations import get_text
 
 async def show_payment_methods(update: Update, context: ContextTypes.DEFAULT_TYPE, lang: str, vpn_type: str, plan_name: str, original_price: int):
     user = update.effective_user
@@ -17,29 +18,33 @@ async def show_payment_methods(update: Update, context: ContextTypes.DEFAULT_TYP
         'final_price': final_price
     }
     
-    keyboard = [
-        [InlineKeyboardButton("💚 KPay", callback_data="pay_kpay")],
-        [InlineKeyboardButton("💙 WavePay", callback_data="pay_wavepay")],
-        [InlineKeyboardButton("🔙 Back", callback_data=f"back_{vpn_type}_plans")]
-    ]
+    # Build text manually (avoid translation issues)
+    text = f"*{get_text('select_payment', lang)}*\n\n"
+    text += f"📦 {get_text('plan_label', lang).replace('{}', plan_name)}\n"
+    text += f"💰 {get_text('price_label', lang).replace('{}', str(original_price))}"
     
-    text = f"Select payment method:\n\n📦 Plan: {plan_name}\n💰 Price: {original_price:,.0f} Ks"
     if discount > 0:
-        text += f"\n🎉 Referral Discount: {discount}% off\n💵 Final Amount: {final_price:,.0f} Ks"
+        text += f"\n🎉 {get_text('referral_discount', lang).replace('{}', str(discount))}"
+        text += f"\n💵 {get_text('final_amount', lang).replace('{}', str(final_price))}"
     else:
-        text += f"\n💵 Final Amount: {original_price:,.0f} Ks"
+        text += f"\n💵 {get_text('final_amount', lang).replace('{}', str(original_price))}"
     
+    keyboard = [
+        [InlineKeyboardButton(get_text("pay_kpay", lang), callback_data="pay_kpay")],
+        [InlineKeyboardButton(get_text("pay_wavepay", lang), callback_data="pay_wavepay")],
+        [InlineKeyboardButton(get_text("back", lang), callback_data=f"back_{vpn_type}_plans")]
+    ]
     reply_markup = InlineKeyboardMarkup(keyboard)
     
     if update.callback_query:
-        await update.callback_query.message.edit_text(text, reply_markup=reply_markup)
+        await update.callback_query.message.edit_text(text, parse_mode="Markdown", reply_markup=reply_markup)
     else:
-        await update.message.reply_text(text, reply_markup=reply_markup)
+        await update.message.reply_text(text, parse_mode="Markdown", reply_markup=reply_markup)
 
 async def show_payment_info(update: Update, context: ContextTypes.DEFAULT_TYPE, lang: str, payment_method: str):
     pending_order = context.user_data.get('pending_order')
     if not pending_order:
-        await update.callback_query.message.edit_text("Session expired. Please start over.")
+        await update.callback_query.message.edit_text(get_text("session_expired", lang), parse_mode="Markdown")
         return
     
     phone = "09420974005"
@@ -58,31 +63,30 @@ async def show_payment_info(update: Update, context: ContextTypes.DEFAULT_TYPE, 
     )
     
     if not order_id:
-        await update.callback_query.message.edit_text("Failed to create order. Please try again.")
+        await update.callback_query.message.edit_text(get_text("order_failed", lang), parse_mode="Markdown")
         return
     
     context.user_data['current_order_id'] = order_id
     context.user_data['current_order_no'] = order_no
     
-    text = (
-        f"📋 Order No: <code>{order_no}</code>\n\n"
-        f"Please send payment to:\n"
-        f"📞 Phone: <code>{phone}</code>\n"
-        f"👤 Name: {name}\n\n"
-        f"💰 Amount: <code>{pending_order['final_price']:,.0f} Ks</code>\n\n"
-        f"After payment, please send the screenshot.\n"
-        f"⚠️ Order will auto-cancel in 15 minutes if no screenshot is received.\n\n"
-        f"💚 KPay: {phone} (Htet Min Paing)\n"
-        f"💙 WavePay: {phone} (Htet Min Paing)"
-    )
+    payment_emoji = "💚" if payment_method == "kpay" else "💙"
+    payment_name = "KPay" if payment_method == "kpay" else "WavePay"
     
-    keyboard = [[InlineKeyboardButton("❌ Cancel Order", callback_data="cancel_order")]]
+    # Build text manually
+    text = f"📋 *{get_text('order_no', lang).replace('{}', order_no)}*\n\n"
+    text += f"*{get_text('send_payment_to', lang)}*\n"
+    text += f"📞 *{get_text('phone_label', lang).replace('{}', phone)}*\n"
+    text += f"👤 *{get_text('name_label', lang).replace('{}', name)}*\n\n"
+    text += f"💰 *{get_text('amount_label', lang).replace('{}', str(pending_order['final_price']))}*\n\n"
+    text += get_text("bill_note_warning", lang) + "\n\n"
+    text += get_text("after_payment", lang) + "\n"
+    text += get_text("auto_cancel_warning", lang)
+    
+    keyboard = [[InlineKeyboardButton(get_text("cancel_order", lang), callback_data="cancel_order")]]
     reply_markup = InlineKeyboardMarkup(keyboard)
     
     await update.callback_query.message.delete()
-    
-    # Send text only (no QR)
-    await update.callback_query.message.reply_text(text, parse_mode="HTML", reply_markup=reply_markup)
+    await update.callback_query.message.reply_text(text, parse_mode="Markdown", reply_markup=reply_markup)
 
 async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
@@ -90,11 +94,15 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     current_order_id = context.user_data.get('current_order_id')
     if not current_order_id:
-        await update.message.reply_text("❌ No pending order found. Please start over with /start")
+        db_user = get_user(user.id)
+        lang = db_user.language if db_user else "en"
+        await update.message.reply_text(get_text("no_pending_order", lang), parse_mode="Markdown")
         return
     
     if not update.message.photo:
-        await update.message.reply_text("Please send a screenshot image.")
+        db_user = get_user(user.id)
+        lang = db_user.language if db_user else "en"
+        await update.message.reply_text(get_text("send_screenshot", lang), parse_mode="Markdown")
         return
     
     photo = update.message.photo[-1]
@@ -105,17 +113,16 @@ async def handle_screenshot(update: Update, context: ContextTypes.DEFAULT_TYPE):
     order = get_order(current_order_id)
     
     if not order:
-        await update.message.reply_text("Order not found.")
+        await update.message.reply_text(get_text("order_not_found", "en"), parse_mode="Markdown")
         return
     
     from admin.approve_reject import send_to_admin_for_approval
     from config import ADMIN_IDS
     
-    print(f"👥 Admin IDs: {ADMIN_IDS}")
-    
     for admin_id in ADMIN_IDS:
-        print(f"📤 Sending to admin {admin_id}")
         await send_to_admin_for_approval(context.bot, admin_id, order, user, file_id)
     
-    await update.message.reply_text("✅ Screenshot received.\n\nPlease wait. Admin will verify and send your VPN Key shortly.")
+    db_user = get_user(user.id)
+    lang = db_user.language if db_user else "en"
+    await update.message.reply_text(get_text("screenshot_received", lang), parse_mode="Markdown")
     context.user_data.pop('pending_order', None)

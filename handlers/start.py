@@ -1,57 +1,64 @@
 from telegram import Update
 from telegram.ext import ContextTypes, ConversationHandler
-from keyboards.reply_buttons import get_language_selection, get_main_menu
+from keyboards.reply_buttons import get_language_selection
 from database.db_manager import create_user, get_user, update_user_language
+from utils.translations import get_text
 
-# No more language selection - default to English
 LANG_SELECTION = 1
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle /start command - no language selection, direct to menu"""
     user = update.effective_user
-    
-    # Check if user exists
     existing_user = get_user(user.id)
     
     if not existing_user:
-        # Create user with default English language
-        import hashlib
-        referral_code = hashlib.md5(f"{user.id}_{user.username}_{user.first_name}".encode()).hexdigest()[:8]
-        
+        await update.message.reply_text(
+            get_text("select_language", "en"),
+            parse_mode="Markdown",
+            reply_markup=get_language_selection()
+        )
+        return LANG_SELECTION
+    else:
+        lang = existing_user.language if existing_user.language else "en"
+        from handlers.user import show_main_menu
+        await show_main_menu(update, context, user.id, lang)
+        return ConversationHandler.END
+
+async def language_selection(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    query = update.callback_query
+    await query.answer()
+    
+    user = update.effective_user
+    data = query.data
+    
+    if data == "lang_my":
+        lang = "my"
+    else:
+        lang = "en"
+    
+    import hashlib
+    referral_code = hashlib.md5(f"{user.id}_{user.username}_{user.first_name}".encode()).hexdigest()[:8]
+    
+    existing_user = get_user(user.id)
+    if not existing_user:
         create_user(
             user_id=user.id,
             username=user.username,
             first_name=user.first_name,
-            language="en",  # Default to English
+            language=lang,
             referral_code=referral_code
         )
         
-        # Handle referral if any
         args = context.args
         if args and args[0].startswith("ref_"):
             referrer_code = args[0].replace("ref_", "")
             from database.db_manager import apply_referral
             apply_referral(user.id, referrer_code)
-        
-        # Welcome message
-        welcome_msg = (
-            "🎉 Welcome to VPN Store Bot!\n\n"
-            "You can buy VPN subscriptions and manage your keys here.\n\n"
-            "Please select a service from the menu below."
-        )
     else:
-        # Existing user
-        welcome_msg = (
-            "🎉 Welcome back!\n\n"
-            "Please select a service from the menu below."
-        )
+        update_user_language(user.id, lang)
     
-    # Show main menu directly
+    await query.message.delete()
+    
     from handlers.user import show_main_menu
-    await show_main_menu(update, context, user.id, existing_user.language if existing_user else "en")
+    await show_main_menu(update, context, user.id, lang)
     
     return ConversationHandler.END
-
-async def language_selection(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Keep for compatibility but not used"""
-    pass
